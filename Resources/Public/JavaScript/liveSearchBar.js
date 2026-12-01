@@ -9,7 +9,8 @@ class Searchable {
             morebutton: "#searchable-loadmore",
             noresults: "#searchable-noresults",
             template: document.querySelector("#searchable-result-template")?.innerHTML,
-            delay: 300,
+            delay: 400,
+            minLength: 2,
             infiniteScroll: true,
             callbacks: {
                 searchSuccess: false, //Callback on xhr search success
@@ -22,7 +23,6 @@ class Searchable {
         this.form = formElement;
         this.lang = this.form?.dataset.lang;
         this.features = JSON.parse(this.form?.dataset.features || "{}");
-        this.lastPage = 1;
         this.currentPage = 1;
         this.searchTerm = "";
         this.lastTerm = "";
@@ -43,43 +43,44 @@ class Searchable {
 
         // Setup more button
         const moreButton = document.querySelector(this.settings.morebutton);
-        moreButton?.addEventListener('click', () => {
-            this.currentPage = this.currentPage + 1;
-        });
+        moreButton?.addEventListener('click', () => this.loadMore());
 
         // Setup search input
         const input = document.querySelector(this.settings.input);
-        input?.addEventListener('keyup', () => {
-            clearTimeout(this.timer);
-            this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
-        });
+        input?.addEventListener('input', () => this.scheduleSearch());
+    }
+
+    scheduleSearch() {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
     }
 
     async callAjaxSearch() {
         const input = document.querySelector(this.settings.input);
-        this.searchTerm = input.value;
+        this.searchTerm = (input?.value ?? "").trim();
 
-        if (this.searchTerm === "") {
-            // No term - clear results
+        if (this.searchTerm.length < this.settings.minLength) {
+            // Empty or too short - clear results
             this.clear();
             this.resetPage();
+            this.lastTerm = "";
             this.updateUI();
         } else if (this.searchTerm !== this.lastTerm) {
             // Different term than last time - clear everything and start search
             this.clear();
             this.resetPage();
             await this.search();
-        } else if (this.currentPage !== this.lastPage) {
-            // Same term but different page - append content (if infinite scroll is active)
-            if (!this.settings.infiniteScroll) {
-                this.clear();
-            }
-            await this.search();
+            this.lastTerm = this.searchTerm;
         }
+    }
 
-        this.lastTerm = this.searchTerm;
-        this.lastPage = this.currentPage;
-        this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
+    async loadMore() {
+        if (!this.lastTerm) return;
+        this.currentPage = this.currentPage + 1;
+        if (!this.settings.infiniteScroll) {
+            this.clear();
+        }
+        await this.search();
     }
 
     clear() {
@@ -94,7 +95,6 @@ class Searchable {
 
     resetPage() {
         this.currentPage = 1;
-        this.lastPage = 1;
     }
 
     async search() {
