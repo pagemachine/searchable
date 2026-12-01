@@ -85,6 +85,10 @@ class Searchable {
     clear() {
         const resultElement = document.querySelector(this.settings.result);
         if (resultElement) resultElement.innerHTML = '';
+
+        const noResultsElement = document.querySelector(this.settings.noresults);
+        if (noResultsElement) noResultsElement.style.display = 'none';
+
         this.result = [];
     }
 
