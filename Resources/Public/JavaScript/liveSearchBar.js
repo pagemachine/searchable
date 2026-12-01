@@ -12,6 +12,7 @@ class Searchable {
             delay: 400,
             minLength: 2,
             infiniteScroll: true,
+            loadingClass: "searchable-loading", // Set on the form while a request is in flight
             callbacks: {
                 searchSuccess: false, //Callback on xhr search success
                 modifyResultList: false, //Callback after the results are fetched
@@ -28,6 +29,9 @@ class Searchable {
         this.result = [];
         this.timer = null;
         this.template = "";
+        this.loading = false;
+        this.requestId = 0;      // Monotonic id, used to discard stale responses
+        this.abortController = null;
 
         this.init();
     }
@@ -59,25 +63,38 @@ class Searchable {
         const term = (input?.value ?? "").trim();
 
         if (term.length < this.settings.minLength) {
-            // Empty or too short - clear results
+            // Empty or too short - drop anything in flight and clear results
+            this.cancelPending();
             this.clear();
             this.resetPage();
             this.lastTerm = "";
             this.updateUI();
         } else if (term !== this.lastTerm) {
-            // Different term than last time - clear everything and start search
-            this.clear();
-            this.resetPage();
+            // Different term than last time - start a fresh search
             await this.search(term, 1);
         }
     }
 
     async loadMore() {
-        if (!this.lastTerm) return;
-        if (!this.settings.infiniteScroll) {
-            this.clear();
-        }
+        if (this.loading || !this.lastTerm) return;
         await this.search(this.lastTerm, this.currentPage + 1);
+    }
+
+    /**
+     * Invalidate any in-flight request: abort it and make sure its
+     * response (should it arrive anyway) is ignored.
+     */
+    cancelPending() {
+        this.requestId++;
+        this.abortController?.abort();
+        this.abortController = null;
+        this.setLoading(false);
+    }
+
+    setLoading(state) {
+        this.loading = state;
+        this.form?.classList.toggle(this.settings.loadingClass, state);
+        document.querySelector(this.settings.result)?.setAttribute('aria-busy', String(state));
     }
 
     clear() {
@@ -95,6 +112,14 @@ class Searchable {
     }
 
     async search(term, page) {
+        // Supersede whatever is still running
+        this.cancelPending();
+
+        const controller = new AbortController();
+        const requestId = this.requestId;
+        this.abortController = controller;
+        this.setLoading(true);
+
         try {
             const response = await fetch(
                 '/?' + encodeNestedObject({
@@ -111,6 +136,7 @@ class Searchable {
                     headers: {
                         'Accept': 'application/json',
                     },
+                    signal: controller.signal,
                 }
             );
 
@@ -119,6 +145,9 @@ class Searchable {
             }
 
             const data = await response.json();
+
+            // A newer search/clear happened while we were waiting - discard
+            if (requestId !== this.requestId) return;
 
             this.lastTerm = term;
             this.currentPage = page;
@@ -132,11 +161,24 @@ class Searchable {
                 }, data, this);
             }
 
+            // Replace the old results only now that the new ones are here
+            if (page === 1 || !this.settings.infiniteScroll) {
+                this.clear();
+            }
+
             this.result = data;
             this.populate();
             this.updateUI();
         } catch (error) {
+            // Aborting is expected when the user keeps typing
+            if (error.name === 'AbortError') return;
             console.error('Search failed:', error);
+        } finally {
+            // Only the latest request may end the loading state
+            if (requestId === this.requestId) {
+                this.abortController = null;
+                this.setLoading(false);
+            }
         }
     }
 
