@@ -20,8 +20,8 @@ class Searchable {
         };
 
         this.form = formElement;
-        this.lang = this.form.dataset.lang;
-        this.features = JSON.parse(this.form.dataset.features);
+        this.lang = this.form?.dataset.lang;
+        this.features = JSON.parse(this.form?.dataset.features || "{}");
         this.lastPage = 1;
         this.currentPage = 1;
         this.searchTerm = "";
