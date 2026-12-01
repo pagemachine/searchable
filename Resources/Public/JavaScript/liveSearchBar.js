@@ -85,6 +85,10 @@ class Searchable {
     clear() {
         const resultElement = document.querySelector(this.settings.result);
         if (resultElement) resultElement.innerHTML = '';
+
+        const noResultsElement = document.querySelector(this.settings.noresults);
+        if (noResultsElement) noResultsElement.style.display = 'none';
+
         this.result = [];
     }
 
@@ -141,7 +145,10 @@ class Searchable {
         const noResultsElement = document.querySelector(this.settings.noresults);
 
         if (this.result && this.result.results.hits.hits.length > 0) {
-            noResultsElement.style.display = 'none';
+            if (noResultsElement) {
+              noResultsElement.style.display = 'none';
+            }
+
             this.result.results.hits.hits.forEach(hit => {
                 let data = hit;
                 if (typeof this.settings.callbacks.modifySingleResult === "function") {
@@ -149,7 +156,7 @@ class Searchable {
                 }
                 resultElement.insertAdjacentHTML('beforeend', this.renderResult(data));
             });
-        } else {
+        } else if (noResultsElement && this.currentPage === 1) {
             noResultsElement.style.display = 'block';
         }
     }
