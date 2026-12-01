@@ -9,8 +9,10 @@ class Searchable {
             morebutton: "#searchable-loadmore",
             noresults: "#searchable-noresults",
             template: document.querySelector("#searchable-result-template")?.innerHTML,
-            delay: 300,
+            delay: 400,
+            minLength: 2,
             infiniteScroll: true,
+            loadingClass: "searchable-loading", // Set on the form while a request is in flight
             callbacks: {
                 searchSuccess: false, //Callback on xhr search success
                 modifyResultList: false, //Callback after the results are fetched
@@ -22,13 +24,14 @@ class Searchable {
         this.form = formElement;
         this.lang = this.form?.dataset.lang;
         this.features = JSON.parse(this.form?.dataset.features || "{}");
-        this.lastPage = 1;
         this.currentPage = 1;
-        this.searchTerm = "";
-        this.lastTerm = "";
+        this.lastTerm = "";      // Term of the last *successfully rendered* search
         this.result = [];
         this.timer = null;
         this.template = "";
+        this.loading = false;
+        this.requestId = 0;      // Monotonic id, used to discard stale responses
+        this.abortController = null;
 
         this.init();
     }
@@ -43,43 +46,55 @@ class Searchable {
 
         // Setup more button
         const moreButton = document.querySelector(this.settings.morebutton);
-        moreButton?.addEventListener('click', () => {
-            this.currentPage = this.currentPage + 1;
-        });
+        moreButton?.addEventListener('click', () => this.loadMore());
 
         // Setup search input
         const input = document.querySelector(this.settings.input);
-        input?.addEventListener('keyup', () => {
-            clearTimeout(this.timer);
-            this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
-        });
+        input?.addEventListener('input', () => this.scheduleSearch());
+    }
+
+    scheduleSearch() {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
     }
 
     async callAjaxSearch() {
         const input = document.querySelector(this.settings.input);
-        this.searchTerm = input.value;
+        const term = (input?.value ?? "").trim();
 
-        if (this.searchTerm === "") {
-            // No term - clear results
+        if (term.length < this.settings.minLength) {
+            // Empty or too short - drop anything in flight and clear results
+            this.cancelPending();
             this.clear();
             this.resetPage();
+            this.lastTerm = "";
             this.updateUI();
-        } else if (this.searchTerm !== this.lastTerm) {
-            // Different term than last time - clear everything and start search
-            this.clear();
-            this.resetPage();
-            await this.search();
-        } else if (this.currentPage !== this.lastPage) {
-            // Same term but different page - append content (if infinite scroll is active)
-            if (!this.settings.infiniteScroll) {
-                this.clear();
-            }
-            await this.search();
+        } else if (term !== this.lastTerm) {
+            // Different term than last time - start a fresh search
+            await this.search(term, 1);
         }
+    }
 
-        this.lastTerm = this.searchTerm;
-        this.lastPage = this.currentPage;
-        this.timer = setTimeout(() => this.callAjaxSearch(), this.settings.delay);
+    async loadMore() {
+        if (this.loading || !this.lastTerm) return;
+        await this.search(this.lastTerm, this.currentPage + 1);
+    }
+
+    /**
+     * Invalidate any in-flight request: abort it and make sure its
+     * response (should it arrive anyway) is ignored.
+     */
+    cancelPending() {
+        this.requestId++;
+        this.abortController?.abort();
+        this.abortController = null;
+        this.setLoading(false);
+    }
+
+    setLoading(state) {
+        this.loading = state;
+        this.form?.classList.toggle(this.settings.loadingClass, state);
+        document.querySelector(this.settings.result)?.setAttribute('aria-busy', String(state));
     }
 
     clear() {
@@ -94,17 +109,24 @@ class Searchable {
 
     resetPage() {
         this.currentPage = 1;
-        this.lastPage = 1;
     }
 
-    async search() {
+    async search(term, page) {
+        // Supersede whatever is still running
+        this.cancelPending();
+
+        const controller = new AbortController();
+        const requestId = this.requestId;
+        this.abortController = controller;
+        this.setLoading(true);
+
         try {
             const response = await fetch(
                 '/?' + encodeNestedObject({
                     eID: 'searchable_search',
-                    term: this.searchTerm,
+                    term: term,
                     options: {
-                        page: this.currentPage,
+                        page: page,
                         lang: this.lang,
                         features: this.features
                     }
@@ -114,6 +136,7 @@ class Searchable {
                     headers: {
                         'Accept': 'application/json',
                     },
+                    signal: controller.signal,
                 }
             );
 
@@ -123,20 +146,39 @@ class Searchable {
 
             const data = await response.json();
 
+            // A newer search/clear happened while we were waiting - discard
+            if (requestId !== this.requestId) return;
+
+            this.lastTerm = term;
+            this.currentPage = page;
+
             if (typeof this.settings.callbacks.searchSuccess === "function") {
                 this.settings.callbacks.searchSuccess({
-                    term: this.searchTerm,
-                    page: this.currentPage,
+                    term: term,
+                    page: page,
                     lang: this.lang,
                     features: this.features,
                 }, data, this);
+            }
+
+            // Replace the old results only now that the new ones are here
+            if (page === 1 || !this.settings.infiniteScroll) {
+                this.clear();
             }
 
             this.result = data;
             this.populate();
             this.updateUI();
         } catch (error) {
+            // Aborting is expected when the user keeps typing
+            if (error.name === 'AbortError') return;
             console.error('Search failed:', error);
+        } finally {
+            // Only the latest request may end the loading state
+            if (requestId === this.requestId) {
+                this.abortController = null;
+                this.setLoading(false);
+            }
         }
     }
 
