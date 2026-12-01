@@ -152,7 +152,7 @@ class Searchable {
                 }
                 resultElement.insertAdjacentHTML('beforeend', this.renderResult(data));
             });
-        } else if (noResultsElement) {
+        } else if (noResultsElement && this.currentPage === 1) {
             noResultsElement.style.display = 'block';
         }
     }
