@@ -24,8 +24,7 @@ class Searchable {
         this.lang = this.form?.dataset.lang;
         this.features = JSON.parse(this.form?.dataset.features || "{}");
         this.currentPage = 1;
-        this.searchTerm = "";
-        this.lastTerm = "";
+        this.lastTerm = "";      // Term of the last *successfully rendered* search
         this.result = [];
         this.timer = null;
         this.template = "";
@@ -57,30 +56,28 @@ class Searchable {
 
     async callAjaxSearch() {
         const input = document.querySelector(this.settings.input);
-        this.searchTerm = (input?.value ?? "").trim();
+        const term = (input?.value ?? "").trim();
 
-        if (this.searchTerm.length < this.settings.minLength) {
+        if (term.length < this.settings.minLength) {
             // Empty or too short - clear results
             this.clear();
             this.resetPage();
             this.lastTerm = "";
             this.updateUI();
-        } else if (this.searchTerm !== this.lastTerm) {
+        } else if (term !== this.lastTerm) {
             // Different term than last time - clear everything and start search
             this.clear();
             this.resetPage();
-            await this.search();
-            this.lastTerm = this.searchTerm;
+            await this.search(term, 1);
         }
     }
 
     async loadMore() {
         if (!this.lastTerm) return;
-        this.currentPage = this.currentPage + 1;
         if (!this.settings.infiniteScroll) {
             this.clear();
         }
-        await this.search();
+        await this.search(this.lastTerm, this.currentPage + 1);
     }
 
     clear() {
@@ -97,14 +94,14 @@ class Searchable {
         this.currentPage = 1;
     }
 
-    async search() {
+    async search(term, page) {
         try {
             const response = await fetch(
                 '/?' + encodeNestedObject({
                     eID: 'searchable_search',
-                    term: this.searchTerm,
+                    term: term,
                     options: {
-                        page: this.currentPage,
+                        page: page,
                         lang: this.lang,
                         features: this.features
                     }
@@ -123,10 +120,13 @@ class Searchable {
 
             const data = await response.json();
 
+            this.lastTerm = term;
+            this.currentPage = page;
+
             if (typeof this.settings.callbacks.searchSuccess === "function") {
                 this.settings.callbacks.searchSuccess({
-                    term: this.searchTerm,
-                    page: this.currentPage,
+                    term: term,
+                    page: page,
                     lang: this.lang,
                     features: this.features,
                 }, data, this);
