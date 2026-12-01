@@ -174,7 +174,7 @@ function encodeNestedObject(obj, prefix = '') {
   const params = [];
 
   for (const key in obj) {
-    if (obj.hasOwnProperty(key)) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) {
       const paramKey = prefix ? `${prefix}[${key}]` : key;
 
       if (typeof obj[key] === 'object' && obj[key] !== null) {
