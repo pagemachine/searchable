@@ -141,7 +141,10 @@ class Searchable {
         const noResultsElement = document.querySelector(this.settings.noresults);
 
         if (this.result && this.result.results.hits.hits.length > 0) {
-            noResultsElement.style.display = 'none';
+            if (noResultsElement) {
+              noResultsElement.style.display = 'none';
+            }
+
             this.result.results.hits.hits.forEach(hit => {
                 let data = hit;
                 if (typeof this.settings.callbacks.modifySingleResult === "function") {
@@ -149,7 +152,7 @@ class Searchable {
                 }
                 resultElement.insertAdjacentHTML('beforeend', this.renderResult(data));
             });
-        } else {
+        } else if (noResultsElement) {
             noResultsElement.style.display = 'block';
         }
     }
